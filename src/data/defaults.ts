@@ -1,0 +1,242 @@
+import {
+  BackgroundTone,
+  ColorMode,
+  DensityTier,
+  EasingType,
+  MorphMode,
+  MotionDirection,
+  ParticleShape,
+  SceneSettings,
+  SlideItem,
+  TransitionPreset,
+} from '../types/slideshow';
+
+export const BUILTIN_SLIDES: SlideItem[] = [
+  {
+    id: 'slide-aurora',
+    title: 'Alpine Aurora',
+    url: '/src/assets/images/slide_alpine_aurora_1798793417663.jpg',
+    source: 'builtin',
+    aspectRatio: 16 / 9,
+  },
+  {
+    id: 'slide-kyoto',
+    title: 'Kyoto Lantern Alley',
+    url: '/src/assets/images/slide_lantern_alley_1798793417985.jpg',
+    source: 'builtin',
+    aspectRatio: 16 / 9,
+  },
+  {
+    id: 'slide-dunes',
+    title: 'Sahara Ridge Lines',
+    url: '/src/assets/images/slide_desert_dunes_1798793417295.jpg',
+    source: 'builtin',
+    aspectRatio: 16 / 9,
+  },
+  {
+    id: 'slide-coral',
+    title: 'Sunlit Coral Canyon',
+    url: '/src/assets/images/slide_coral_reef_1798793417614.jpg',
+    source: 'builtin',
+    aspectRatio: 16 / 9,
+  },
+];
+
+export const BUILTIN_PRESETS: TransitionPreset[] = [
+  {
+    id: 'preset-vortex',
+    name: 'Vortex',
+    builtIn: true,
+    mode: 'vortex',
+    duration: 2.8,
+    holdTime: 4.0,
+    spread: 1.35,
+    depth: 0.75,
+    turbulence: 1.25,
+    particleSize: 1.55,
+    easing: 'cubic',
+    direction: 'radial',
+    shape: 'soft',
+    colorMode: 'vibrant',
+    stagger: 0.42,
+  },
+  {
+    id: 'preset-burst',
+    name: 'Radial Burst',
+    builtIn: true,
+    mode: 'burst',
+    duration: 2.5,
+    holdTime: 4.0,
+    spread: 1.9,
+    depth: 0.9,
+    turbulence: 0.85,
+    particleSize: 1.45,
+    easing: 'expo',
+    direction: 'centerIn',
+    shape: 'disc',
+    colorMode: 'bloom',
+    stagger: 0.35,
+  },
+  {
+    id: 'preset-wave',
+    name: 'Ribbon Wave',
+    builtIn: true,
+    mode: 'wave',
+    duration: 2.6,
+    holdTime: 4.0,
+    spread: 1.1,
+    depth: 0.65,
+    turbulence: 1.15,
+    particleSize: 1.65,
+    easing: 'smooth',
+    direction: 'leftToRight',
+    shape: 'soft',
+    colorMode: 'true',
+    stagger: 0.48,
+  },
+  {
+    id: 'preset-cascade',
+    name: 'Lumen Cascade',
+    builtIn: true,
+    mode: 'cascade',
+    duration: 2.9,
+    holdTime: 4.0,
+    spread: 1.45,
+    depth: 0.85,
+    turbulence: 1.0,
+    particleSize: 1.5,
+    easing: 'elastic',
+    direction: 'topToBottom',
+    shape: 'diamond',
+    colorMode: 'vibrant',
+    stagger: 0.52,
+  },
+  {
+    id: 'preset-twist',
+    name: 'Helix Twist',
+    builtIn: true,
+    mode: 'twist',
+    duration: 3.1,
+    holdTime: 4.0,
+    spread: 1.2,
+    depth: 0.8,
+    turbulence: 1.35,
+    particleSize: 1.5,
+    easing: 'cubic',
+    direction: 'leftToRight',
+    shape: 'ring',
+    colorMode: 'vibrant',
+    stagger: 0.44,
+  },
+  {
+    id: 'preset-drift',
+    name: 'Stardust Drift',
+    builtIn: true,
+    mode: 'drift',
+    duration: 3.4,
+    holdTime: 4.5,
+    spread: 1.7,
+    depth: 1.0,
+    turbulence: 1.65,
+    particleSize: 1.4,
+    easing: 'smooth',
+    direction: 'radial',
+    shape: 'soft',
+    colorMode: 'bloom',
+    stagger: 0.58,
+  },
+];
+
+export const DEFAULT_SCENE_SETTINGS: SceneSettings = {
+  density: 'medium',
+  aspectMode: 'original',
+  backgroundTone: 'obsidian',
+  autoDrift: true,
+  ambientDust: true,
+  loop: true,
+};
+
+export const DENSITY_CONFIG: Record<
+  DensityTier,
+  {label: string; count: number; sizeScale: number}
+> = {
+  low: {label: 'Low', count: 16000, sizeScale: 1.45},
+  medium: {label: 'Med', count: 36000, sizeScale: 1.05},
+  high: {label: 'High', count: 64000, sizeScale: 0.84},
+  ultra: {label: 'Ultra', count: 96000, sizeScale: 0.72},
+};
+
+export const BACKGROUND_CONFIG: Record<
+  BackgroundTone,
+  {label: string; hex: string; fogHex: string; dustHex: string; isLight: boolean}
+> = {
+  obsidian: {
+    label: 'Obsidian',
+    hex: '#07080b',
+    fogHex: '#07080b',
+    dustHex: '#cbd5e1',
+    isLight: false,
+  },
+  graphite: {
+    label: 'Graphite',
+    hex: '#14171d',
+    fogHex: '#14171d',
+    dustHex: '#cbd5e1',
+    isLight: false,
+  },
+  indigo: {
+    label: 'Midnight',
+    hex: '#0a0f1f',
+    fogHex: '#0a0f1f',
+    dustHex: '#93c5fd',
+    isLight: false,
+  },
+  paper: {
+    label: 'Light',
+    hex: '#eceae4',
+    fogHex: '#eceae4',
+    dustHex: '#334155',
+    isLight: true,
+  },
+};
+
+export const MORPH_MODE_META: Record<MorphMode, {index: number; label: string}> = {
+  vortex: {index: 0, label: 'Vortex'},
+  burst: {index: 1, label: 'Burst'},
+  wave: {index: 2, label: 'Wave'},
+  cascade: {index: 3, label: 'Cascade'},
+  twist: {index: 4, label: 'Twist'},
+  drift: {index: 5, label: 'Drift'},
+};
+
+export const EASING_META: Record<EasingType, {index: number; label: string}> = {
+  smooth: {index: 0, label: 'Smooth'},
+  cubic: {index: 1, label: 'Cubic'},
+  expo: {index: 2, label: 'Expo'},
+  elastic: {index: 3, label: 'Spring'},
+  linear: {index: 4, label: 'Linear'},
+};
+
+export const DIRECTION_META: Record<
+  MotionDirection,
+  {index: number; label: string}
+> = {
+  radial: {index: 0, label: 'Radial'},
+  leftToRight: {index: 1, label: 'Left → Right'},
+  topToBottom: {index: 2, label: 'Top → Down'},
+  bottomToTop: {index: 3, label: 'Bottom → Up'},
+  centerIn: {index: 4, label: 'Center In'},
+};
+
+export const SHAPE_META: Record<ParticleShape, {index: number; label: string}> = {
+  soft: {index: 0, label: 'Glow'},
+  disc: {index: 1, label: 'Disc'},
+  diamond: {index: 2, label: 'Diamond'},
+  ring: {index: 3, label: 'Ring'},
+};
+
+export const COLOR_MODE_META: Record<ColorMode, {index: number; label: string}> = {
+  true: {index: 0, label: 'True'},
+  vibrant: {index: 1, label: 'Vibrant'},
+  bloom: {index: 2, label: 'Additive'},
+};
