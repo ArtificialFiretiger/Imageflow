@@ -24,7 +24,12 @@ export type ParticleShape =
   | 'soft'
   | 'disc'
   | 'diamond'
-  | 'ring';
+  | 'ring'
+  | 'square'
+  | 'hex'
+  | 'star'
+  | 'cross'
+  | 'heart';
 
 export type ColorMode =
   | 'true'
@@ -51,6 +56,7 @@ export interface TransitionPreset {
   easing: EasingType;
   direction: MotionDirection;
   shape: ParticleShape;
+  shapes: ParticleShape[];
   colorMode: ColorMode;
   stagger: number; // 0..0.75
 }

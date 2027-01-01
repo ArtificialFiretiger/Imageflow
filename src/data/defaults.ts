@@ -53,10 +53,11 @@ export const BUILTIN_PRESETS: TransitionPreset[] = [
     spread: 1.35,
     depth: 0.75,
     turbulence: 1.25,
-    particleSize: 1.55,
+    particleSize: 2.4,
     easing: 'cubic',
     direction: 'radial',
     shape: 'soft',
+    shapes: ['soft', 'ring'],
     colorMode: 'vibrant',
     stagger: 0.42,
   },
@@ -70,11 +71,12 @@ export const BUILTIN_PRESETS: TransitionPreset[] = [
     spread: 1.9,
     depth: 0.9,
     turbulence: 0.85,
-    particleSize: 1.45,
+    particleSize: 2.4,
     easing: 'expo',
     direction: 'centerIn',
     shape: 'disc',
-    colorMode: 'bloom',
+    shapes: ['disc', 'star'],
+    colorMode: 'vibrant',
     stagger: 0.35,
   },
   {
@@ -87,11 +89,12 @@ export const BUILTIN_PRESETS: TransitionPreset[] = [
     spread: 1.1,
     depth: 0.65,
     turbulence: 1.15,
-    particleSize: 1.65,
+    particleSize: 2.4,
     easing: 'smooth',
     direction: 'leftToRight',
     shape: 'soft',
-    colorMode: 'true',
+    shapes: ['soft', 'hex'],
+    colorMode: 'vibrant',
     stagger: 0.48,
   },
   {
@@ -104,10 +107,11 @@ export const BUILTIN_PRESETS: TransitionPreset[] = [
     spread: 1.45,
     depth: 0.85,
     turbulence: 1.0,
-    particleSize: 1.5,
+    particleSize: 2.4,
     easing: 'elastic',
     direction: 'topToBottom',
     shape: 'diamond',
+    shapes: ['diamond', 'cross'],
     colorMode: 'vibrant',
     stagger: 0.52,
   },
@@ -121,10 +125,11 @@ export const BUILTIN_PRESETS: TransitionPreset[] = [
     spread: 1.2,
     depth: 0.8,
     turbulence: 1.35,
-    particleSize: 1.5,
+    particleSize: 2.4,
     easing: 'cubic',
     direction: 'leftToRight',
     shape: 'ring',
+    shapes: ['ring', 'square'],
     colorMode: 'vibrant',
     stagger: 0.44,
   },
@@ -138,11 +143,12 @@ export const BUILTIN_PRESETS: TransitionPreset[] = [
     spread: 1.7,
     depth: 1.0,
     turbulence: 1.65,
-    particleSize: 1.4,
+    particleSize: 2.4,
     easing: 'smooth',
     direction: 'radial',
     shape: 'soft',
-    colorMode: 'bloom',
+    shapes: ['soft', 'star', 'hex'],
+    colorMode: 'vibrant',
     stagger: 0.58,
   },
 ];
@@ -160,10 +166,10 @@ export const DENSITY_CONFIG: Record<
   DensityTier,
   {label: string; count: number; sizeScale: number}
 > = {
-  low: {label: 'Low', count: 16000, sizeScale: 1.45},
-  medium: {label: 'Med', count: 36000, sizeScale: 1.05},
-  high: {label: 'High', count: 64000, sizeScale: 0.84},
-  ultra: {label: 'Ultra', count: 96000, sizeScale: 0.72},
+  low: {label: 'Low', count: 96000, sizeScale: 0.72},
+  medium: {label: 'Med', count: 216000, sizeScale: 0.54},
+  high: {label: 'High', count: 384000, sizeScale: 0.42},
+  ultra: {label: 'Ultra', count: 576000, sizeScale: 0.34},
 };
 
 export const BACKGROUND_CONFIG: Record<
@@ -233,7 +239,43 @@ export const SHAPE_META: Record<ParticleShape, {index: number; label: string}> =
   disc: {index: 1, label: 'Disc'},
   diamond: {index: 2, label: 'Diamond'},
   ring: {index: 3, label: 'Ring'},
+  square: {index: 4, label: 'Square'},
+  hex: {index: 5, label: 'Hex'},
+  star: {index: 6, label: 'Star'},
+  cross: {index: 7, label: 'Cross'},
+  heart: {index: 8, label: 'Heart'},
 };
+
+export const ALL_PARTICLE_SHAPES: ParticleShape[] = [
+  'soft',
+  'disc',
+  'diamond',
+  'ring',
+  'square',
+  'hex',
+  'star',
+  'cross',
+  'heart',
+];
+
+export function normalizeShapes(
+  preset: Partial<Pick<TransitionPreset, 'shape' | 'shapes'>>
+): ParticleShape[] {
+  if (Array.isArray(preset.shapes) && preset.shapes.length > 0) {
+    const valid = Array.from(
+      new Set(
+        preset.shapes.filter(
+          (s): s is ParticleShape => typeof s === 'string' && s in SHAPE_META
+        )
+      )
+    );
+    if (valid.length > 0) return valid;
+  }
+  if (preset.shape && preset.shape in SHAPE_META) {
+    return [preset.shape];
+  }
+  return ['soft'];
+}
 
 export const COLOR_MODE_META: Record<ColorMode, {index: number; label: string}> = {
   true: {index: 0, label: 'True'},

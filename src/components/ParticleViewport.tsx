@@ -18,7 +18,7 @@ interface ParticleViewportProps {
   onDropFiles: (files: File[]) => void;
   fallbackImageUrl?: string;
   fallbackTitle?: string;
-  slidePair: {a: SampledSlide; b: SampledSlide} | null;
+  slidePair: {a: SampledSlide; b: SampledSlide; resetProgress?: number} | null;
   progress: number;
   resetCameraSignal: number;
 }
@@ -101,13 +101,13 @@ export function ParticleViewport({
 
   useEffect(() => {
     if (slidePair && engineRef.current) {
-      engineRef.current.setSlidesData(slidePair.a, slidePair.b);
+      engineRef.current.setSlidesData(
+        slidePair.a,
+        slidePair.b,
+        slidePair.resetProgress
+      );
     }
   }, [slidePair]);
-
-  useEffect(() => {
-    engineRef.current?.setProgress(progress);
-  }, [progress]);
 
   useEffect(() => {
     if (resetCameraSignal > 0) {

@@ -6,6 +6,10 @@ export interface SampledSlide {
   count: number;
   width: number;
   height: number;
+  cellSize: number;
+  image: HTMLImageElement;
+  uvScale: [number, number];
+  uvOffset: [number, number];
 }
 
 const imageCache = new Map<string, HTMLImageElement>();
@@ -144,9 +148,11 @@ export async function sampleImageToParticles(
     worldW = worldH * targetAspect;
   }
 
-  // Choose grid cols x rows close to targetAspect and total count
-  const cols = Math.max(16, Math.round(Math.sqrt(count * targetAspect)));
-  const rows = Math.max(16, Math.ceil(count / cols));
+  // Choose grid cols x rows close to targetAspect so cols * rows <= count
+  // fills a complete, gap-free rectangle across all four edges.
+  const cols = Math.max(16, Math.floor(Math.sqrt(count * targetAspect)));
+  const rows = Math.max(16, Math.floor(count / cols));
+  const rectCount = cols * rows;
 
   const canvas = document.createElement('canvas');
   canvas.width = cols;
@@ -155,6 +161,8 @@ export async function sampleImageToParticles(
   if (!ctx) {
     throw new Error('Could not initialize image sampling canvas.');
   }
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
 
   // Cover-crop cleanly if aspectMode overrides original ratio
   const srcAspect = naturalAspect;
@@ -178,29 +186,31 @@ export async function sampleImageToParticles(
   const positions = new Float32Array(count * 3);
   const colors = new Float32Array(count * 3);
 
-  // Subtle deterministic jitter keeps particle grids organic without Moiré banding
   const cellW = worldW / cols;
   const cellH = worldH / rows;
+  const cellSize = Math.max(cellW, cellH);
 
-  for (let i = 0; i < count; i++) {
+  // Align primary particles to sampled pixel centers with subtle jitter (0.22 cell)
+  // to prevent rigid checkerboard moiré while keeping edges sharp and faithful.
+  for (let i = 0; i < rectCount; i++) {
     const col = i % cols;
-    const row = Math.floor(i / cols) % rows;
+    const row = Math.floor(i / cols);
 
     const pIdx = (row * cols + col) * 4;
     const r = pixels[pIdx] / 255;
     const g = pixels[pIdx + 1] / 255;
     const b = pixels[pIdx + 2] / 255;
 
-    // Luminance drives sculpted 3D relief depth
+    // Luminance drives sculpted 3D relief depth mid-morph
     const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
     const h1 = Math.sin(i * 12.9898 + 78.233) * 43758.5453;
-    const jx = ((h1 - Math.floor(h1)) - 0.5) * cellW * 0.55;
+    const jx = (h1 - Math.floor(h1) - 0.5) * cellW * 0.22;
     const h2 = Math.sin(i * 39.3468 + 11.135) * 24634.6345;
-    const jy = ((h2 - Math.floor(h2)) - 0.5) * cellH * 0.55;
+    const jy = (h2 - Math.floor(h2) - 0.5) * cellH * 0.22;
 
-    const x = (col / (cols - 1) - 0.5) * worldW + jx;
-    const y = (0.5 - row / (rows - 1)) * worldH + jy;
+    const x = ((col + 0.5) / cols - 0.5) * worldW + jx;
+    const y = (0.5 - (row + 0.5) / rows) * worldH + jy;
     const z = (lum - 0.5) * 1.4;
 
     const o = i * 3;
@@ -213,12 +223,45 @@ export async function sampleImageToParticles(
     colors[o + 2] = b;
   }
 
+  // Fill any tiny remainder uniformly using golden-ratio quasirandom coordinates
+  for (let i = rectCount; i < count; i++) {
+    const k = i - rectCount + 1;
+    const u = (k * 0.61803398875) % 1;
+    const v = (k * 0.38196601125) % 1;
+    const col = Math.min(cols - 1, Math.floor(u * cols));
+    const row = Math.min(rows - 1, Math.floor(v * rows));
+
+    const pIdx = (row * cols + col) * 4;
+    const r = pixels[pIdx] / 255;
+    const g = pixels[pIdx + 1] / 255;
+    const b = pixels[pIdx + 2] / 255;
+    const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+
+    const o = i * 3;
+    positions[o] = (u - 0.5) * worldW;
+    positions[o + 1] = (0.5 - v) * worldH;
+    positions[o + 2] = (lum - 0.5) * 1.4;
+
+    colors[o] = r;
+    colors[o + 1] = g;
+    colors[o + 2] = b;
+  }
+
+  const natW = Math.max(1, img.naturalWidth);
+  const natH = Math.max(1, img.naturalHeight);
+  const uvScale: [number, number] = [sw / natW, sh / natH];
+  const uvOffset: [number, number] = [sx / natW, 1 - (sy + sh) / natH];
+
   return {
     positions,
     colors,
     count,
     width: worldW,
     height: worldH,
+    cellSize,
+    image: img,
+    uvScale,
+    uvOffset,
   };
 }
 
@@ -229,3 +272,4 @@ export function clearImageCache(url?: string): void {
     imageCache.clear();
   }
 }
+

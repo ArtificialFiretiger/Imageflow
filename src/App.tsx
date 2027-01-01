@@ -1,14 +1,15 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {Maximize2, Minimize2, Plus} from 'lucide-react';
+import {Maximize2, Minimize2, PanelRightOpen, Plus} from 'lucide-react';
 import {AddImagesModal} from './components/AddImagesModal';
-import {BottomDock} from './components/BottomDock';
 import {ParticleViewport} from './components/ParticleViewport';
+import {SidePanel} from './components/SidePanel';
 import {
   BACKGROUND_CONFIG,
   BUILTIN_PRESETS,
   BUILTIN_SLIDES,
   DEFAULT_SCENE_SETTINGS,
   DENSITY_CONFIG,
+  normalizeShapes,
 } from './data/defaults';
 import {ParticleMorphEngine} from './three/ParticleMorphEngine';
 import {
@@ -33,9 +34,14 @@ function loadSavedPresets(): TransitionPreset[] {
     if (!raw) return BUILTIN_PRESETS;
     const custom = JSON.parse(raw) as TransitionPreset[];
     if (!Array.isArray(custom)) return BUILTIN_PRESETS;
-    const validCustom = custom.filter(
-      (p) => p && typeof p.id === 'string' && typeof p.name === 'string' && !p.builtIn
-    );
+    const validCustom = custom
+      .filter(
+        (p) => p && typeof p.id === 'string' && typeof p.name === 'string' && !p.builtIn
+      )
+      .map((p) => {
+        const shapes = normalizeShapes(p);
+        return {...p, shape: shapes[0], shapes};
+      });
     return [...BUILTIN_PRESETS, ...validCustom];
   } catch {
     return BUILTIN_PRESETS;
@@ -77,6 +83,7 @@ export default function App() {
   const [slidePair, setSlidePair] = useState<{
     a: SampledSlide;
     b: SampledSlide;
+    resetProgress?: number;
   } | null>(null);
 
   // Playback state machine stored in refs to avoid 60fps React re-renders
@@ -84,6 +91,8 @@ export default function App() {
   const phaseElapsedRef = useRef(0);
   const progressRef = useRef(0);
   const lastUiSyncRef = useRef(0);
+  const awaitingSwapRef = useRef(false);
+  const pendingResetProgressRef = useRef<number | undefined>(undefined);
 
   const currentSlide = slides[currentIndex] || slides[0];
   const nextIndex = slides.length > 1 ? (currentIndex + 1) % slides.length : 0;
@@ -155,11 +164,20 @@ export default function App() {
         const a = await getSampled(currentSlide);
         const b = nextSlide ? await getSampled(nextSlide) : a;
         if (!cancelled) {
-          setSlidePair({a, b});
+          const resetTo = pendingResetProgressRef.current;
+          pendingResetProgressRef.current = undefined;
+          awaitingSwapRef.current = false;
+          if (typeof resetTo === 'number') {
+            progressRef.current = resetTo;
+            setProgress(resetTo);
+          }
+          setSlidePair({a, b, resetProgress: resetTo});
           setIsSampling(false);
         }
       } catch (err) {
         if (!cancelled) {
+          awaitingSwapRef.current = false;
+          pendingResetProgressRef.current = undefined;
           setIsSampling(false);
           showNotice(
             err instanceof Error ? err.message : 'Failed to sample slide image.'
@@ -186,14 +204,19 @@ export default function App() {
   const advanceToIndex = useCallback(
     (targetIdx: number, startMorph = false) => {
       const safeIdx = ((targetIdx % slides.length) + slides.length) % slides.length;
-      setCurrentIndex(safeIdx);
-      progressRef.current = 0;
-      setProgress(0);
-      engineRef.current?.setProgress(0);
+      if (safeIdx === currentIndex) {
+        progressRef.current = 0;
+        setProgress(0);
+        engineRef.current?.setProgress(0);
+      } else {
+        awaitingSwapRef.current = true;
+        pendingResetProgressRef.current = 0;
+        setCurrentIndex(safeIdx);
+      }
       phaseRef.current = startMorph ? 'morph' : 'hold';
       phaseElapsedRef.current = 0;
     },
-    [slides.length]
+    [slides.length, currentIndex]
   );
 
   // Slideshow clock loop driving smooth hold -> morph -> advance cycle
@@ -225,7 +248,12 @@ export default function App() {
       last = now;
 
       const s = stateRef.current;
-      if (s.isPlaying && !s.isSampling && s.slidesLength > 1) {
+      if (
+        s.isPlaying &&
+        !s.isSampling &&
+        !awaitingSwapRef.current &&
+        s.slidesLength > 1
+      ) {
         phaseElapsedRef.current += dt;
         if (phaseRef.current === 'hold') {
           if (phaseElapsedRef.current >= s.holdTime) {
@@ -245,13 +273,14 @@ export default function App() {
             if (isLast && !s.loop) {
               setIsPlaying(false);
             } else {
+              // Keep uProgress parked at 1.0 (showing target image B) until
+              // new buffers (B, C) finish loading, then atomically swap and reset to 0.
               const next = (s.currentIndex + 1) % s.slidesLength;
-              setCurrentIndex(next);
+              awaitingSwapRef.current = true;
+              pendingResetProgressRef.current = 0;
               phaseRef.current = 'hold';
               phaseElapsedRef.current = 0;
-              progressRef.current = 0;
-              setProgress(0);
-              engineRef.current?.setProgress(0);
+              setCurrentIndex(next);
             }
           }
         }
@@ -473,115 +502,132 @@ export default function App() {
 
   return (
     <div
-      className={`relative w-screen h-screen overflow-hidden ${
+      className={`flex w-screen h-screen overflow-hidden ${
         isLightBg ? 'bg-[#eceae4] text-slate-900' : 'bg-[#07080b] text-slate-100'
       }`}
     >
-      {/* Full-bleed 3D WebGL particle canvas */}
-      <ParticleViewport
-        preset={effectivePreset}
-        backgroundTone={sceneSettings.backgroundTone}
-        density={sceneSettings.density}
-        autoDrift={sceneSettings.autoDrift}
-        ambientDust={sceneSettings.ambientDust}
-        onEngineReady={(engine) => {
-          engineRef.current = engine;
-        }}
-        onDropFiles={(files) => void handleDropFiles(files)}
-        fallbackImageUrl={currentSlide?.url}
-        fallbackTitle={currentSlide?.title}
-        slidePair={slidePair}
-        progress={progress}
-        resetCameraSignal={resetCameraSignal}
-      />
+      {/* Left main 3D viewport pane */}
+      <div className="relative flex-1 min-w-0 h-full overflow-hidden">
+        <ParticleViewport
+          preset={effectivePreset}
+          backgroundTone={sceneSettings.backgroundTone}
+          density={sceneSettings.density}
+          autoDrift={sceneSettings.autoDrift}
+          ambientDust={sceneSettings.ambientDust}
+          onEngineReady={(engine) => {
+            engineRef.current = engine;
+          }}
+          onDropFiles={(files) => void handleDropFiles(files)}
+          fallbackImageUrl={currentSlide?.url}
+          fallbackTitle={currentSlide?.title}
+          slidePair={slidePair}
+          progress={progress}
+          resetCameraSignal={resetCameraSignal}
+        />
 
-      {/* Minimal top header overlay (clean 3-zone contract) */}
-      <header className="fixed top-0 inset-x-0 z-20 flex items-center justify-between gap-6 px-6 py-4 pointer-events-none">
-        {/* Zone 1: single-line brand wordmark */}
-        <div
-          className={`text-lg font-semibold tracking-tight whitespace-nowrap shrink-0 pointer-events-auto ${
-            isLightBg ? 'text-slate-900' : 'text-white'
-          }`}
-        >
-          Imageflow
-        </div>
-
-        {/* Zone 2: quiet unboxed slide metadata */}
-        <div
-          className={`hidden sm:flex items-center gap-2 text-xs whitespace-nowrap truncate ${
-            isLightBg ? 'text-slate-600' : 'text-slate-400'
-          }`}
-        >
-          <span className="font-mono-tabular">
-            {String(currentIndex + 1).padStart(2, '0')} /{' '}
-            {String(slides.length).padStart(2, '0')}
-          </span>
-          <span aria-hidden="true">·</span>
-          <span
-            className={`font-medium truncate max-w-[260px] ${
-              isLightBg ? 'text-slate-900' : 'text-slate-200'
+        {/* Minimal top header overlay scoped to viewport pane */}
+        <header className="absolute top-0 inset-x-0 z-20 flex items-center justify-between gap-6 px-6 py-4 pointer-events-none">
+          {/* Zone 1: single-line brand wordmark */}
+          <div
+            className={`text-lg font-semibold tracking-tight whitespace-nowrap shrink-0 pointer-events-auto ${
+              isLightBg ? 'text-slate-900' : 'text-white'
             }`}
           >
-            {currentSlide?.title}
-          </span>
-          <span aria-hidden="true">·</span>
-          <span>{effectivePreset.name}</span>
-        </div>
-
-        {/* Zone 3: primary action */}
-        <div className="flex items-center gap-2 shrink-0 pointer-events-auto">
-          <button
-            type="button"
-            onClick={toggleFullscreen}
-            aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
-            title="Fullscreen (F)"
-            className={`p-2 rounded-lg border transition-colors ${
-              isLightBg
-                ? 'bg-[#f6f5f1]/88 border-slate-900/12 text-slate-700 hover:text-slate-950'
-                : 'bg-[#0d1017]/88 border-white/10 text-slate-300 hover:text-white'
-            }`}
-          >
-            {isFullscreen ? (
-              <Minimize2 className="w-4 h-4" />
-            ) : (
-              <Maximize2 className="w-4 h-4" />
-            )}
-          </button>
-          <button
-            type="button"
-            onClick={() => setIsAddModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Add Images
-          </button>
-        </div>
-      </header>
-
-      {/* Brief toast feedback */}
-      {notice && (
-        <div
-          className={`fixed top-16 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-lg border text-xs font-medium pointer-events-none ${
-            isLightBg
-              ? 'bg-[#f6f5f1]/95 border-slate-900/15 text-slate-900'
-              : 'bg-[#121620]/95 border-white/15 text-slate-100'
-          }`}
-        >
-          {notice}
-        </div>
-      )}
-
-      {/* Subtle loading indicator while sampling particles initially */}
-      {isSampling && (
-        <div className="fixed inset-0 z-10 flex items-center justify-center pointer-events-none">
-          <div className="px-4 py-2 rounded-lg bg-[#0d1017]/88 border border-white/10 text-xs text-slate-300">
-            Building particle cloud...
+            Imageflow
           </div>
-        </div>
-      )}
 
-      {/* Unified collapsible bottom control dock */}
-      <BottomDock
+          {/* Zone 2: quiet unboxed slide metadata */}
+          <div
+            className={`hidden sm:flex items-center gap-2 text-xs whitespace-nowrap truncate ${
+              isLightBg ? 'text-slate-600' : 'text-slate-400'
+            }`}
+          >
+            <span className="font-mono-tabular">
+              {String(currentIndex + 1).padStart(2, '0')} /{' '}
+              {String(slides.length).padStart(2, '0')}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span
+              className={`font-medium truncate max-w-[260px] ${
+                isLightBg ? 'text-slate-900' : 'text-slate-200'
+              }`}
+            >
+              {currentSlide?.title}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>{effectivePreset.name}</span>
+          </div>
+
+          {/* Zone 3: primary action */}
+          <div className="flex items-center gap-2 shrink-0 pointer-events-auto">
+            {dockCollapsed && (
+              <button
+                type="button"
+                onClick={() => setDockCollapsed(false)}
+                aria-label="Show side panel"
+                title="Show controls (H)"
+                className={`p-2 rounded-lg border transition-colors ${
+                  isLightBg
+                    ? 'bg-[#f6f5f1]/88 border-slate-900/12 text-slate-700 hover:text-slate-950'
+                    : 'bg-[#0d1017]/88 border-white/10 text-slate-300 hover:text-white'
+                }`}
+              >
+                <PanelRightOpen className="w-4 h-4" />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={toggleFullscreen}
+              aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+              title="Fullscreen (F)"
+              className={`p-2 rounded-lg border transition-colors ${
+                isLightBg
+                  ? 'bg-[#f6f5f1]/88 border-slate-900/12 text-slate-700 hover:text-slate-950'
+                  : 'bg-[#0d1017]/88 border-white/10 text-slate-300 hover:text-white'
+              }`}
+            >
+              {isFullscreen ? (
+                <Minimize2 className="w-4 h-4" />
+              ) : (
+                <Maximize2 className="w-4 h-4" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsAddModalOpen(true)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Add Images
+            </button>
+          </div>
+        </header>
+
+        {/* Brief toast feedback */}
+        {notice && (
+          <div
+            className={`absolute top-16 left-1/2 -translate-x-1/2 z-40 px-4 py-2 rounded-lg border text-xs font-medium pointer-events-none ${
+              isLightBg
+                ? 'bg-[#f6f5f1]/95 border-slate-900/15 text-slate-900'
+                : 'bg-[#121620]/95 border-white/15 text-slate-100'
+            }`}
+          >
+            {notice}
+          </div>
+        )}
+
+        {/* Subtle loading indicator while sampling particles initially */}
+        {isSampling && (
+          <div className="absolute inset-0 z-10 flex items-center justify-center pointer-events-none">
+            <div className="px-4 py-2 rounded-lg bg-[#0d1017]/88 border border-white/10 text-xs text-slate-300">
+              Building particle cloud...
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Collapsible right-side inspector panel */}
+      <SidePanel
         slides={slides}
         currentIndex={currentIndex}
         nextIndex={nextIndex}
@@ -604,7 +650,6 @@ export default function App() {
         onOpenAddModal={() => setIsAddModalOpen(true)}
         onSelectPreset={(id) => {
           setActivePresetId(id);
-          // Clear override on current slide so selecting a preset visibly previews it right away
           if (currentSlide?.transitionId) {
             handleUpdateSlide(currentIndex, {transitionId: undefined});
           }
