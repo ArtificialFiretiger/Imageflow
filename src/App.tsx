@@ -1,6 +1,7 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {Maximize2, Minimize2, PanelRightOpen, Plus} from 'lucide-react';
+import {Film, Maximize2, Minimize2, PanelRightOpen, Plus} from 'lucide-react';
 import {AddImagesModal} from './components/AddImagesModal';
+import {ExportVideoModal} from './components/ExportVideoModal';
 import {ParticleViewport} from './components/ParticleViewport';
 import {SidePanel} from './components/SidePanel';
 import {
@@ -24,6 +25,7 @@ import {
   readFileAsDataUrl,
   sampleImageToParticles,
 } from './utils/imageSampler';
+import {ExportProgress, exportSlideshowToMp4} from './utils/mp4Exporter';
 
 const STORAGE_PRESETS_KEY = 'imageflow_presets_v1';
 const STORAGE_SETTINGS_KEY = 'imageflow_scene_v1';
@@ -73,10 +75,12 @@ export default function App() {
   const [progress, setProgress] = useState(0);
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [resetCameraSignal, setResetCameraSignal] = useState(0);
   const [notice, setNotice] = useState<string | null>(null);
   const [isSampling, setIsSampling] = useState(true);
+  const isExportingRef = useRef(false);
 
   const engineRef = useRef<ParticleMorphEngine | null>(null);
   const sampleCacheRef = useRef<Map<string, SampledSlide>>(new Map());
@@ -137,32 +141,34 @@ export default function App() {
     }
   }, [sceneSettings]);
 
-  // Pre-sample current & next slide into GPU particle arrays
-  useEffect(() => {
-    let cancelled = false;
-    const count = DENSITY_CONFIG[sceneSettings.density].count;
-    const aspect = sceneSettings.aspectMode;
-
-    const getSampled = async (slide: SlideItem): Promise<SampledSlide> => {
+  const getSampledSlide = useCallback(
+    async (slide: SlideItem): Promise<SampledSlide> => {
+      const count = DENSITY_CONFIG[sceneSettings.density].count;
+      const aspect = sceneSettings.aspectMode;
       const key = `${slide.id}|${slide.url.length}|${slide.url.slice(-24)}|${count}|${aspect}`;
       const cached = sampleCacheRef.current.get(key);
       if (cached) return cached;
       const sampled = await sampleImageToParticles(slide.url, count, aspect);
       sampleCacheRef.current.set(key, sampled);
-      // Keep cache bounded
       if (sampleCacheRef.current.size > 16) {
         const firstKey = sampleCacheRef.current.keys().next().value;
         if (firstKey) sampleCacheRef.current.delete(firstKey);
       }
       return sampled;
-    };
+    },
+    [sceneSettings.density, sceneSettings.aspectMode]
+  );
+
+  // Pre-sample current & next slide into GPU particle arrays
+  useEffect(() => {
+    let cancelled = false;
 
     const loadPair = async () => {
       if (!currentSlide) return;
       if (!slidePair) setIsSampling(true);
       try {
-        const a = await getSampled(currentSlide);
-        const b = nextSlide ? await getSampled(nextSlide) : a;
+        const a = await getSampledSlide(currentSlide);
+        const b = nextSlide ? await getSampledSlide(nextSlide) : a;
         if (!cancelled) {
           const resetTo = pendingResetProgressRef.current;
           pendingResetProgressRef.current = undefined;
@@ -199,6 +205,7 @@ export default function App() {
     nextSlide?.url,
     sceneSettings.density,
     sceneSettings.aspectMode,
+    getSampledSlide,
   ]);
 
   const advanceToIndex = useCallback(
@@ -251,6 +258,7 @@ export default function App() {
       if (
         s.isPlaying &&
         !s.isSampling &&
+        !isExportingRef.current &&
         !awaitingSwapRef.current &&
         s.slidesLength > 1
       ) {
@@ -313,6 +321,7 @@ export default function App() {
   // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (isExportModalOpen || isExportingRef.current) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -339,7 +348,7 @@ export default function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [advanceToIndex, currentIndex, toggleFullscreen]);
+  }, [advanceToIndex, currentIndex, isExportModalOpen, toggleFullscreen]);
 
   const handleAddSlides = useCallback(
     (newSlides: SlideItem[]) => {
@@ -498,6 +507,60 @@ export default function App() {
     [showNotice]
   );
 
+  const handleStartMp4Export = useCallback(
+    async (opts: {
+      width: number;
+      height: number;
+      fps: 30 | 60;
+      qualityMbps: number;
+      loopBackToFirst: boolean;
+      signal: AbortSignal;
+      onProgress: (p: ExportProgress) => void;
+    }) => {
+      const engine = engineRef.current;
+      if (!engine) {
+        throw new Error('3D viewport is not ready yet.');
+      }
+
+      const wasPlaying = stateRef.current.isPlaying;
+      const savedPair = slidePair;
+      const savedProgress = progressRef.current;
+      const savedPreset = effectivePreset;
+
+      isExportingRef.current = true;
+      setIsPlaying(false);
+
+      try {
+        return await exportSlideshowToMp4({
+          engine,
+          slides,
+          presets,
+          fallbackPreset: activePreset,
+          options: {
+            width: opts.width,
+            height: opts.height,
+            fps: opts.fps,
+            qualityMbps: opts.qualityMbps,
+            loopBackToFirst: opts.loopBackToFirst,
+          },
+          sampleSlide: getSampledSlide,
+          signal: opts.signal,
+          onProgress: opts.onProgress,
+        });
+      } finally {
+        engine.updatePreset(savedPreset);
+        if (savedPair) {
+          engine.setSlidesData(savedPair.a, savedPair.b, savedProgress);
+        }
+        isExportingRef.current = false;
+        if (wasPlaying) {
+          setIsPlaying(true);
+        }
+      }
+    },
+    [activePreset, effectivePreset, getSampledSlide, presets, slidePair, slides]
+  );
+
   const isLightBg = BACKGROUND_CONFIG[sceneSettings.backgroundTone].isLight;
 
   return (
@@ -594,6 +657,18 @@ export default function App() {
             </button>
             <button
               type="button"
+              onClick={() => setIsExportModalOpen(true)}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                isLightBg
+                  ? 'bg-[#f6f5f1]/88 border-slate-900/12 text-slate-800 hover:bg-white'
+                  : 'bg-[#0d1017]/88 border-white/12 text-slate-200 hover:bg-[#171c28] hover:text-white'
+              }`}
+            >
+              <Film className="w-3.5 h-3.5" />
+              Export MP4
+            </button>
+            <button
+              type="button"
               onClick={() => setIsAddModalOpen(true)}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
             >
@@ -670,6 +745,18 @@ export default function App() {
         isOpen={isAddModalOpen}
         onClose={() => setIsAddModalOpen(false)}
         onAddSlides={handleAddSlides}
+      />
+
+      {/* Export slideshow to MP4 modal */}
+      <ExportVideoModal
+        isOpen={isExportModalOpen}
+        isLightBg={isLightBg}
+        slides={slides}
+        presets={presets}
+        fallbackPreset={activePreset}
+        defaultLoop={sceneSettings.loop}
+        onClose={() => setIsExportModalOpen(false)}
+        onStartExport={handleStartMp4Export}
       />
     </div>
   );

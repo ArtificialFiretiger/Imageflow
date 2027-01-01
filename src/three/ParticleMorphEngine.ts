@@ -427,6 +427,19 @@ export class ParticleMorphEngine {
   private lastTickTime = 0;
   private elapsedTime = 0;
 
+  private isExporting = false;
+  private savedExportState: {
+    width: number;
+    height: number;
+    pixelRatio: number;
+    camPos: THREE.Vector3;
+    target: THREE.Vector3;
+    rotX: number;
+    rotY: number;
+    elapsedTime: number;
+    progress: number;
+  } | null = null;
+
   private autoDrift = true;
   private isUserInteracting = false;
   private isResettingCamera = false;
@@ -901,8 +914,103 @@ export class ParticleMorphEngine {
     this.isResettingCamera = true;
   }
 
+  public getCanvas(): HTMLCanvasElement {
+    return this.renderer.domElement;
+  }
+
+  public beginExport(width: number, height: number): HTMLCanvasElement {
+    if (!this.isExporting) {
+      this.isExporting = true;
+      cancelAnimationFrame(this.frameId);
+      window.clearTimeout(this.frameId);
+      this.savedExportState = {
+        width: Math.max(1, this.container.clientWidth),
+        height: Math.max(1, this.container.clientHeight),
+        pixelRatio: this.renderer.getPixelRatio(),
+        camPos: this.camera.position.clone(),
+        target: this.controls.target.clone(),
+        rotX: this.stageGroup.rotation.x,
+        rotY: this.stageGroup.rotation.y,
+        elapsedTime: this.elapsedTime,
+        progress: this.currentProgress,
+      };
+    }
+
+    this.renderer.setPixelRatio(1);
+    this.renderer.setSize(width, height, false);
+    this.camera.aspect = width / Math.max(1, height);
+    this.camera.updateProjectionMatrix();
+    const exportZ = computeIdealCameraZ(width, height);
+    this.camera.position.set(0, DEFAULT_CAMERA_POS.y, exportZ);
+    this.controls.target.copy(DEFAULT_TARGET);
+    this.camera.lookAt(DEFAULT_TARGET);
+    if (this.material) {
+      this.material.uniforms.uPixelRatio.value = 1;
+      this.material.uniforms.uViewportHeight.value = height;
+    }
+    if (this.dustMaterial) {
+      this.dustMaterial.uniforms.uPixelRatio.value = 1;
+    }
+    return this.renderer.domElement;
+  }
+
+  public renderExportFrame(progress: number, timeSec: number) {
+    this.elapsedTime = timeSec;
+    if (this.material) {
+      this.material.uniforms.uTime.value = timeSec;
+    }
+    if (this.dustMaterial) {
+      this.dustMaterial.uniforms.uTime.value = timeSec;
+    }
+    this.setProgress(progress);
+
+    if (this.autoDrift) {
+      this.stageGroup.rotation.y = Math.sin(timeSec * 0.28) * 0.095;
+      this.stageGroup.rotation.x = Math.cos(timeSec * 0.21) * 0.032;
+    } else {
+      this.stageGroup.rotation.set(0, 0, 0);
+    }
+
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  public endExport() {
+    if (!this.isExporting) return;
+    this.isExporting = false;
+    const saved = this.savedExportState;
+    this.savedExportState = null;
+
+    if (saved) {
+      this.renderer.setPixelRatio(saved.pixelRatio);
+      this.renderer.setSize(saved.width, saved.height, true);
+      this.camera.aspect = saved.width / Math.max(1, saved.height);
+      this.camera.updateProjectionMatrix();
+      this.idealCameraZ = computeIdealCameraZ(saved.width, saved.height);
+      this.camera.position.copy(saved.camPos);
+      this.controls.target.copy(saved.target);
+      this.stageGroup.rotation.set(saved.rotX, saved.rotY, 0);
+      this.elapsedTime = saved.elapsedTime;
+      this.setProgress(saved.progress);
+      if (this.material) {
+        this.material.uniforms.uPixelRatio.value = saved.pixelRatio;
+        this.material.uniforms.uViewportHeight.value = saved.height * saved.pixelRatio;
+      }
+      if (this.dustMaterial) {
+        this.dustMaterial.uniforms.uPixelRatio.value = saved.pixelRatio;
+      }
+      this.controls.update();
+    } else {
+      this.handleResize();
+    }
+
+    if (!this.disposed) {
+      this.lastTickTime = performance.now();
+      this.tick();
+    }
+  }
+
   private handleResize() {
-    if (this.disposed) return;
+    if (this.disposed || this.isExporting) return;
     const width = Math.max(1, this.container.clientWidth);
     const height = Math.max(1, this.container.clientHeight);
     this.camera.aspect = width / height;
@@ -947,7 +1055,7 @@ export class ParticleMorphEngine {
   }
 
   private tick = () => {
-    if (this.disposed) return;
+    if (this.disposed || this.isExporting) return;
     const now = performance.now();
     const dt = Math.min(0.1, Math.max(0.001, (now - this.lastTickTime) / 1000));
     this.lastTickTime = now;
